@@ -1,14 +1,19 @@
 version: 1
 domain: LLAMA_AIO
-status: draft # [MISSING] Требуется верификация по исходному коду в workspaces/llama-aio
+status: verified_draft # [VERIFIED] Структура и скрипты подтверждены по C:\factory\workspaces\llama-aio
 
 workspace:
   path: workspaces/llama-aio
-  expected_core_path: packages/core/src # из постановки; наличие не проверено
+  remote: https://github.com/styazhkoV/llama-aio-vs.git
+  monorepo_packages:
+    - packages/core # @llama-aio/core
+    - packages/vscode # llama-aio-vs (VS Code extension)
+    - packages/tui # @llama-aio/tui
 
 purpose: >
-  Расширение для VS Code (управление GGUF-моделями, профилями запуска и GPU-split)
-  в рамках экосистемы LocalLLM Win X 8 vram.
+  Монорепозиторий Llama AIO: общее ядро (@llama-aio/core) для управления llama.cpp,
+  GGUF-метаданными, оценкой памяти, GPU-split и жизненным циклом сервера, плюс клиенты
+  VS Code (llama-aio-vs) и TUI (@llama-aio/tui).
 
 constraints:
   # Синхронизировано с .ai/orchestrator.yaml
@@ -21,20 +26,75 @@ constraints:
   notes:
     - Не считать -ngl 99 гарантией полного offload (учитывать KV-cache и лимит 8 ГБ VRAM).
     - Предпочитать Q4_K_M и экономичные GGUF-профили.
+    - В @llama-aio/core запрещён импорт фронтендов (VS Code / TUI).
 
 public_surface:
-  # [MISSING] Заполнить после подключения репозитория в workspaces/llama-aio
-  entrypoints: []
-  exported_symbols: []
-  config_schema: []
-  events_or_ipc: []
+  core_package: "@llama-aio/core"
+  entrypoints:
+    - packages/core/src/index.ts # -> ./out/index.js
+    - packages/core/src/serverUrl.ts # -> ./out/serverUrl.js
+    - packages/vscode/src/extension.ts # -> ./out/extension.js (VS Code extension)
+    - packages/tui/src/main.ts # -> ./out/main.js (TUI, требует node >=26.4)
+  core_modules_in_index:
+    - chatClient
+    - chatStream
+    - config
+    - contextBreakdown
+    - dflash
+    - downloadManager
+    - ggufMetadata
+    - gpuInfo
+    - hfLicense
+    - httpDownload
+    - huggingFace
+    - installSwap
+    - launchLock
+    - llamaBuildRequirements
+    - llamaFeatures
+    - llamaInstaller
+    - llamaTimings
+    - localApiKey
+    - localServers
+    - loraAdapter
+    - memoryEstimate
+    - memoryView
+    - modelLibrary
+    - modelModes
+    - modelPickerInfo
+    - nixCompat
+    - overthinkingBias
+    - paths
+    - perfStats
+    - processIdentity
+    - processManager
+    - promptReplacer
+    - recommendSettings
+    - remoteServer
+    - rocmRuntime
+    - serverArgs
+    - serverHttp
+    - settings
+    - settingsDiff
+    - sseStream
+    - streamTextGate
+    - syclRuntime
+    - toolCallGuard
+    - toolResultText
+    - types
+    - webUiGateway
+    - wikipediaLookup
+    - xmlToolCalls
+  note_unexported_in_index:
+    - packages/core/src/gpuSplit.ts # присутствует в src, но не реэкспортирован в index.ts
+    - packages/core/src/glimmerProfile.ts # присутствует в src, но не реэкспортирован в index.ts
 
 dependencies:
   internal_domains:
-    - LOCAL_LLM # [INFERRED] Интеграция с llama-server / телеметрией (требует проверки)
+    - LOCAL_LLM # [INFERRED] Интеграция с локальным llama-server / телеметрией
   external_runtime:
-    - vscode # [INFERRED] VS Code Extension Host API
-    - llama-server # [INFERRED] Единственный локальный экземпляр инференса
+    - node # [MISSING] В PATH текущей машины не найден; для TUI указано engines.node >=26.4
+    - vscode # ^1.109.0 (для llama-aio-vs)
+    - llama-server # [MISSING] В PATH текущей машины не найден
 
 boundaries:
   can_touch:
@@ -42,18 +102,22 @@ boundaries:
   cannot_touch:
     - workspaces/reader/**
     - .ai/orchestrator.yaml # изменение только через human_review
+  import_rules:
+    - packages/core/src/** не должен импортировать packages/vscode или packages/tui
   requires_manual_approval:
-    # Из .ai/orchestrator.yaml -> contracts.require_manual_approval_for
     - public_contracts
 
 verification:
-  # [MISSING] Уточнить команды после появления package.json / tsconfig / тестов в workspaces/llama-aio
+  # Порядок проверок по .ai/orchestrator.yaml
   order:
     - contract_delta # сверка изменений с contracts/llama-aio.contract.yaml
-    - import_boundaries # проверка изоляции модулей
-    - build_and_tests # typecheck / lint / unit tests (команды не подтверждены)
+    - import_boundaries # проверка изоляции @llama-aio/core от фронтендов
+    - build_and_tests # compile -> lint -> test (требует Node.js / npm)
   commands:
-    install: null
-    build: null
-    test: null
-    lint: null
+    install: "npm install"
+    compile: "npm run compile"
+    lint: "npm run lint"
+    test: "npm test"
+    core_test: "npm run test -w @llama-aio/core"
+    vscode_test: "npm run test -w llama-aio-vs"
+    tui_test: "npm run test -w @llama-aio/tui"

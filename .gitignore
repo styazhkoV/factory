@@ -7,3 +7,4 @@ bin/
 cache/hashes/
 cache/index/
 *.gguf
+workspaces/*/
