@@ -1,4 +1,4 @@
-# C:\factory\scripts\run-llama.ps1
+﻿# C:\factory\scripts\run-llama.ps1
 # Адаптировано для C:\factory (одиночный llama-server, приоритет CUDA -> Vulkan -> CPU fallback)
 # NOTE (CPU fallback / Xeon X5660): Intel Xeon X5660 не поддерживает AVX/AVX2.
 # CPU-режим (-ngl 0) является аварийным fallback: при нехватке VRAM или отсутствии GPU-бэкенда
