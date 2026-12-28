@@ -21,7 +21,8 @@ constraints:
   ram_gb: 16
   vram_gb: 8
   single_llama_server: true
-  prefer_cpu_fallback: true
+  prefer_cpu_fallback: false
+  cpu_fallback_mode: emergency_only
   allow_parallel_heavy_inference: false
   notes:
     - Не считать -ngl 99 гарантией полного offload (учитывать KV-cache и лимит 8 ГБ VRAM).
@@ -36,12 +37,16 @@ public_surface:
     - packages/vscode/src/extension.ts # -> ./out/extension.js (VS Code extension)
     - packages/tui/src/main.ts # -> ./out/main.js (TUI, требует node >=26.4)
   core_modules_in_index:
+    - attachmentCandidates
     - chatClient
     - chatStream
     - config
     - contextBreakdown
     - dflash
     - downloadManager
+    - events
+    - execRunner
+    - externalTerminal
     - ggufMetadata
     - gpuInfo
     - hfLicense
@@ -97,7 +102,7 @@ dependencies:
     - npm # 11.21.3
     - python # 3.15.3 (C:\Python315\python.exe; для скриптов verify-*.py и local_llm_mcp.py)
     - vscode # ^1.109.0 (для llama-aio-vs)
-    - llama-server # [MISSING] В PATH текущей машины не найден
+    - llama-server # [VERIFIED] Найден в PATH (WinGet: ggml.llamacpp) и слушает 127.0.0.1:8011 (-np 1)
 
 boundaries:
   can_touch:

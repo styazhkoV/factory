@@ -23,7 +23,8 @@ hardware:
   gpu: GTX 1070
   vram_gb: 8
   single_llama_server: true
-  prefer_cpu_fallback: true
+  prefer_cpu_fallback: false
+  cpu_fallback_mode: emergency_only
   allow_parallel_heavy_inference: false
 
 indexing:

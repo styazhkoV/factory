@@ -89,12 +89,16 @@ function Get-LlamaCapabilities {
 }
 
 function Resolve-ExeCandidate {
-  param([string]$PreferredPath)
+  param(
+    [string]$Backend,
+    [string]$PreferredPath
+  )
 
   if ($PreferredPath -and (Test-Path -LiteralPath $PreferredPath)) {
     return $PreferredPath
   }
   if ($WinGetLlamaExe -and (Test-Path -LiteralPath $WinGetLlamaExe)) {
+    Write-Log "WARN" "[$Backend] Выделенный бинарник '$PreferredPath' отсутствует; используется общий WinGet '$WinGetLlamaExe' (режим отличается только -ngl)."
     return $WinGetLlamaExe
   }
   return $null
@@ -104,12 +108,19 @@ function Invoke-LlamaCandidate {
   param(
     [string]$Backend,
     [string]$PreferredExe,
-    [int]$Ngl
+    [int]$Ngl,
+    [System.Collections.Generic.HashSet[string]]$Attempted
   )
 
-  $ExePath = Resolve-ExeCandidate -PreferredPath $PreferredExe
+  $ExePath = Resolve-ExeCandidate -Backend $Backend -PreferredPath $PreferredExe
   if (-not $ExePath) {
     Write-Log "WARN" "[$Backend] Бинарник не найден (ни $PreferredExe, ни $WinGetLlamaExe)."
+    return $false
+  }
+
+  $attemptKey = "$($ExePath.ToLowerInvariant())|$Ngl"
+  if (-not $Attempted.Add($attemptKey)) {
+    Write-Log "WARN" "[$Backend] Пропуск дублирующей попытки: `"$ExePath`" с -ngl $Ngl уже запускался."
     return $false
   }
 
@@ -213,8 +224,9 @@ $candidates = @(
   @{ Backend = "CPU"; Exe = $CpuExe; Ngl = 0 }
 )
 
+$attempted = New-Object 'System.Collections.Generic.HashSet[string]'
 foreach ($c in $candidates) {
-  if (Invoke-LlamaCandidate -Backend $c.Backend -PreferredExe $c.Exe -Ngl $c.Ngl) {
+  if (Invoke-LlamaCandidate -Backend $c.Backend -PreferredExe $c.Exe -Ngl $c.Ngl -Attempted $attempted) {
     exit 0
   }
 }
