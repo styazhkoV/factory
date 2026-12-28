@@ -1,13 +1,13 @@
 Import-Module .\GpuTelemetry.psm1 -Force
 
-$backend = Initialize-GpuTelemetryBackend -GpuIndex 0 -CooldownMinutes 30
-Write-Host "Telemetry mode: $($backend.mode) ($($backend.reason))"
+$nvmlReady = Initialize-Nvml
+Write-Host "NVML initialized: $nvmlReady (иначе используется nvidia-smi fallback)"
 
 try {
     # До / во время / после запроса к llama-server
-    $snap = Get-GpuTelemetrySnapshot
+    $snap = Get-GpuTelemetrySnapshot -DeviceIndex 0
     $snap | Format-Table -AutoSize
 }
 finally {
-    Close-GpuTelemetryBackend -Quiet
+    Close-Nvml
 }

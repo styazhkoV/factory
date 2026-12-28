@@ -72,6 +72,7 @@ finally {
     if ($proc -and -not $proc.HasExited) {
         Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
     }
+    Close-Nvml
 }
 
 $meta = [ordered]@{

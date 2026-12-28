@@ -120,20 +120,23 @@ function Get-GpuTelemetrySnapshot {
 
     $smi = Get-Command -Name 'nvidia-smi' -ErrorAction SilentlyContinue
     if ($smi) {
-        $query = & $smi.Source --query-gpu=utilization.gpu, utilization.memory, memory.used, memory.total, power.draw --format=csv, noheader, nounits -i $DeviceIndex 2>$null
+        $query = & $smi.Source --query-gpu=utilization.gpu,utilization.memory,memory.used,memory.total,power.draw --format=csv,noheader,nounits -i $DeviceIndex 2>$null
         if ($LASTEXITCODE -eq 0 -and $query) {
-            $parts = ($query -split ',').ForEach({ $_.Trim() })
-            $toDouble = { param($v) $d = 0.0; if ([double]::TryParse($v, [System.Globalization.NumberStyles]::Any, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { $d } else { $null } }
+            $firstLine = @($query)[0]
+            $parts = ($firstLine -split ',').ForEach({ $_.Trim() })
+            if ($parts.Count -ge 5) {
+                $toDouble = { param($v) $d = 0.0; if ([double]::TryParse($v, [System.Globalization.NumberStyles]::Any, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { $d } else { $null } }
 
-            return [PSCustomObject]@{
-                TimestampUtc = $timestamp
-                Source       = 'nvidia-smi'
-                GpuIndex     = $DeviceIndex
-                GpuUtilPct   = & $toDouble $parts[0]
-                MemUtilPct   = & $toDouble $parts[1]
-                VramUsedMB   = & $toDouble $parts[2]
-                VramTotalMB  = & $toDouble $parts[3]
-                PowerW       = & $toDouble $parts[4]
+                return [PSCustomObject]@{
+                    TimestampUtc = $timestamp
+                    Source       = 'nvidia-smi'
+                    GpuIndex     = $DeviceIndex
+                    GpuUtilPct   = & $toDouble $parts[0]
+                    MemUtilPct   = & $toDouble $parts[1]
+                    VramUsedMB   = & $toDouble $parts[2]
+                    VramTotalMB  = & $toDouble $parts[3]
+                    PowerW       = & $toDouble $parts[4]
+                }
             }
         }
     }
@@ -150,4 +153,20 @@ function Get-GpuTelemetrySnapshot {
     }
 }
 
-Export-ModuleMember -Function Initialize-Nvml, Get-GpuTelemetrySnapshot
+function Close-Nvml {
+    [CmdletBinding()]
+    param()
+
+    if (-not $script:NvmlLoaded) { return }
+    try {
+        [void][Nvml.Native]::nvmlShutdown()
+    }
+    catch {
+        # Игнорируем ошибки при завершении сессии
+    }
+    finally {
+        $script:NvmlLoaded = $false
+    }
+}
+
+Export-ModuleMember -Function Initialize-Nvml, Get-GpuTelemetrySnapshot, Close-Nvml

@@ -1,10 +1,8 @@
-.\Invoke-LlamaMonitored.ps1 `
--Prompt "Проверь совместимость contract delta в module.yaml с текущим diff." `
-  -ProcessName "llama-server" `
--GpuIndex 0 `
-  -SampleIntervalMs 250
+# Запуск исполняемого файла под мониторингом GPU/RAM в JSONL
 
 .\Invoke-LlamaMonitored.ps1 `
--Prompt "Проверь совместимость contract delta в module.yaml с текущим diff." `
+  -ExecutablePath "C:\factory\runtime\llama\cuda\llama-server.exe" `
+  -ArgumentList @("-m", "C:\Models\qwen3.5-4b.gguf", "--port", "18080") `
   -GpuIndex 0 `
-  -SampleIntervalMs 1000
+  -SampleIntervalMs 250 `
+  -OutputDir ".\telemetry_out"

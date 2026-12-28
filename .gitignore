@@ -1,9 +1,14 @@
 .git/
 node_modules/
 build/
+dist/
 .venv/
 obj/
 bin/
+__pycache__/
+*.pyc
 cache/hashes/
 cache/index/
+scripts/telemetry_out/
+*.log
 *.gguf
