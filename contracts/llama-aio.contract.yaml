@@ -85,14 +85,17 @@ public_surface:
     - wikipediaLookup
     - xmlToolCalls
   note_unexported_in_index:
-    - packages/core/src/gpuSplit.ts # присутствует в src, но не реэкспортирован в index.ts
-    - packages/core/src/glimmerProfile.ts # присутствует в src, но не реэкспортирован в index.ts
+    - packages/core/src/gpuSplit.ts # внутренний модуль (используется внутри core; часть API реэкспортируется через types.ts)
+    - packages/core/src/glimmerProfile.ts # внутренний модуль (используется в settings.ts и llamaInstaller.ts)
+    - packages/core/src/serverUrl.ts # отдельный subpath-экспорт (@llama-aio/core/serverUrl)
 
 dependencies:
   internal_domains:
     - LOCAL_LLM # [INFERRED] Интеграция с локальным llama-server / телеметрией
   external_runtime:
-    - node # [MISSING] В PATH текущей машины не найден; для TUI указано engines.node >=26.4
+    - node # v26.15.1 (C:\Program Files\nodejs\node.exe; удовлетворяет требованию TUI engines.node >=26.4)
+    - npm # 11.21.3
+    - python # 3.15.3 (C:\Python315\python.exe; для скриптов verify-*.py и local_llm_mcp.py)
     - vscode # ^1.109.0 (для llama-aio-vs)
     - llama-server # [MISSING] В PATH текущей машины не найден
 

@@ -1,20 +1,30 @@
 # C:\factory\scripts\run-llama.ps1
-# Адаптировано для C:\factory (одиночный llama-server, приоритет CUDA -> Vulkan -> CPU)
+# Адаптировано для C:\factory (одиночный llama-server, приоритет CUDA -> Vulkan -> CPU fallback)
+# NOTE (CPU fallback / Xeon X5660): Intel Xeon X5660 не поддерживает AVX/AVX2.
+# CPU-режим (-ngl 0) является аварийным fallback: при нехватке VRAM или отсутствии GPU-бэкенда
+# держите малый контекст (-c) и ожидайте кратно более низкую скорость.
 param(
-  [string]$ModelPath = "C:\Models\qwen3.5-4b.gguf",
+  [string]$ModelPath = "",
+  [string]$HfRepo = "ggml-org/Qwen2.5-Coder-1.5B-Instruct-Q8_0-GGUF",
   [string]$LlamaRoot = "C:\factory\runtime\llama",
-  [string]$HostAddr  = "127.0.0.1",
-  [int]$Port         = 18080,
-  [int]$Ctx          = 4096,
-  [string]$LogPath   = "C:\factory\cache\run-llama.log"
+  [string]$WinGetLlamaExe = "C:\Users\alexs\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe",
+  [string]$HostAddr = "127.0.0.1",
+  [int]$Port = 8011,
+  [int]$Ctx = 8192,
+  [int]$Parallel = 1,
+  [string]$FlashAttn = "auto",
+  [string]$FitMode = "off",
+  [string]$CacheTypeK = "q8_0",
+  [string]$CacheTypeV = "q8_0",
+  [string]$LogPath = "C:\factory\cache\run-llama.log"
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$CudaExe   = Join-Path $LlamaRoot "cuda\llama-server.exe"
+$CudaExe = Join-Path $LlamaRoot "cuda\llama-server.exe"
 $VulkanExe = Join-Path $LlamaRoot "vulkan\llama-server.exe"
-$CpuExe    = Join-Path $LlamaRoot "cpu\llama-server.exe"
+$CpuExe = Join-Path $LlamaRoot "cpu\llama-server.exe"
 
 $logDir = Split-Path -Parent $LogPath
 if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
@@ -27,12 +37,12 @@ function Write-Log {
     [string]$Level,
     [string]$Message
   )
-  $ts   = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
+  $ts = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
   $line = "[$ts] [$Level] $Message"
   Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8
   switch ($Level) {
     "ERROR" { Write-Host $line -ForegroundColor Red }
-    "WARN"  { Write-Host $line -ForegroundColor Yellow }
+    "WARN" { Write-Host $line -ForegroundColor Yellow }
     default { Write-Host $line }
   }
 }
@@ -45,25 +55,123 @@ function Format-ExitCode([int]$Code) {
   return "$Code ($hex)"
 }
 
+function Get-LlamaCapabilities {
+  param([string]$ExePath)
+
+  $caps = @{
+    HasFa     = $false
+    HasFit    = $false
+    HasCtk    = $false
+    HasCtv    = $false
+    AllowedKv = @()
+  }
+
+  try {
+    $helpText = (& $ExePath --help 2>&1 | Out-String)
+  }
+  catch {
+    Write-Log "WARN" "Не удалось прочитать --help для $ExePath : $($_.Exception.Message)"
+    return $caps
+  }
+
+  if ($helpText -match "(?m)^\s*-fa,\s+--flash-attn") { $caps.HasFa = $true }
+  if ($helpText -match "(?m)^\s*-fit,\s+--fit") { $caps.HasFit = $true }
+  if ($helpText -match "(?m)^\s*-ctk,\s+--cache-type-k") { $caps.HasCtk = $true }
+  if ($helpText -match "(?m)^\s*-ctv,\s+--cache-type-v") { $caps.HasCtv = $true }
+
+  $kvMatch = [regex]::Match($helpText, "--cache-type-k[\s\S]*?allowed values:\s*([^\r\n]+(?:\r?\n\s+[a-z0-9_,\s]+)?)")
+  if ($kvMatch.Success) {
+    $raw = $kvMatch.Groups[1].Value -replace "\s+", " "
+    $caps.AllowedKv = ($raw -split ",") | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+  }
+
+  return $caps
+}
+
+function Resolve-ExeCandidate {
+  param([string]$PreferredPath)
+
+  if ($PreferredPath -and (Test-Path -LiteralPath $PreferredPath)) {
+    return $PreferredPath
+  }
+  if ($WinGetLlamaExe -and (Test-Path -LiteralPath $WinGetLlamaExe)) {
+    return $WinGetLlamaExe
+  }
+  return $null
+}
+
 function Invoke-LlamaCandidate {
   param(
     [string]$Backend,
-    [string]$ExePath,
+    [string]$PreferredExe,
     [int]$Ngl
   )
 
-  if (-not (Test-Path -LiteralPath $ExePath)) {
-    Write-Log "WARN" "[$Backend] Бинарник не найден: $ExePath"
+  $ExePath = Resolve-ExeCandidate -PreferredPath $PreferredExe
+  if (-not $ExePath) {
+    Write-Log "WARN" "[$Backend] Бинарник не найден (ни $PreferredExe, ни $WinGetLlamaExe)."
     return $false
   }
 
-  $argsList = @(
-    "-m", $ModelPath,
+  if ($Backend -eq "CPU") {
+    Write-Log "WARN" "[CPU] Активирован CPU fallback (Intel Xeon X5660 без AVX/AVX2). Ожидайте низкую скорость."
+  }
+
+  $caps = Get-LlamaCapabilities -ExePath $ExePath
+
+  $argsList = @()
+  if ($ModelPath -and (Test-Path -LiteralPath $ModelPath)) {
+    $argsList += @("-m", $ModelPath)
+  }
+  else {
+    $argsList += @("-hf", $HfRepo)
+  }
+
+  $argsList += @(
     "--host", $HostAddr,
     "--port", "$Port",
     "-c", "$Ctx",
+    "-np", "$Parallel",
     "-ngl", "$Ngl"
   )
+
+  if ($caps.HasFa -and $FlashAttn) {
+    $argsList += @("-fa", $FlashAttn)
+  }
+  else {
+    Write-Log "WARN" "[$Backend] Флаг -fa не подтверждён в --help; пропущен."
+  }
+
+  if ($caps.HasFit -and $FitMode) {
+    $argsList += @("-fit", $FitMode)
+  }
+  else {
+    Write-Log "WARN" "[$Backend] Флаг -fit не подтверждён в --help; пропущен."
+  }
+
+  if ($caps.HasCtk -and $CacheTypeK) {
+    if ($caps.AllowedKv.Count -eq 0 -or ($caps.AllowedKv -contains $CacheTypeK)) {
+      $argsList += @("-ctk", $CacheTypeK)
+    }
+    else {
+      Write-Log "WARN" "[$Backend] Тип KV -ctk '$CacheTypeK' не в allowed values ($($caps.AllowedKv -join ', ')); пропущен."
+    }
+  }
+  else {
+    Write-Log "WARN" "[$Backend] Флаг -ctk не подтверждён в --help; пропущен."
+  }
+
+  if ($caps.HasCtv -and $CacheTypeV) {
+    if ($caps.AllowedKv.Count -eq 0 -or ($caps.AllowedKv -contains $CacheTypeV)) {
+      $argsList += @("-ctv", $CacheTypeV)
+    }
+    else {
+      Write-Log "WARN" "[$Backend] Тип KV -ctv '$CacheTypeV' не в allowed values ($($caps.AllowedKv -join ', ')); пропущен."
+    }
+  }
+  else {
+    Write-Log "WARN" "[$Backend] Флаг -ctv не подтверждён в --help; пропущен."
+  }
 
   Write-Log "INFO" "[$Backend] Запуск: `"$ExePath`" $($argsList -join ' ')"
 
@@ -85,7 +193,7 @@ function Invoke-LlamaCandidate {
   return $false
 }
 
-Write-Log "INFO" "Старт оркестратора llama-server (host=$HostAddr, port=$Port, ctx=$Ctx, log=$LogPath)."
+Write-Log "INFO" "Старт оркестратора llama-server (host=$HostAddr, port=$Port, ctx=$Ctx, np=$Parallel, log=$LogPath)."
 
 # Защита правила single_llama_server из .ai/orchestrator.yaml
 $existing = Get-Process -Name "llama-server" -ErrorAction SilentlyContinue
@@ -95,22 +203,21 @@ if ($existing) {
   exit 3
 }
 
-if (-not (Test-Path -LiteralPath $ModelPath)) {
-  Write-Log "ERROR" "Файл модели не найден: $ModelPath"
-  exit 2
+if ($ModelPath -and -not (Test-Path -LiteralPath $ModelPath)) {
+  Write-Log "WARN" "Локальный файл модели не найден: $ModelPath. Будет использован -hf '$HfRepo'."
 }
 
 $candidates = @(
-  @{ Backend = "CUDA";   Exe = $CudaExe;   Ngl = 20 },
+  @{ Backend = "CUDA"; Exe = $CudaExe; Ngl = 99 },
   @{ Backend = "Vulkan"; Exe = $VulkanExe; Ngl = 16 },
-  @{ Backend = "CPU";    Exe = $CpuExe;    Ngl = 0  }
+  @{ Backend = "CPU"; Exe = $CpuExe; Ngl = 0 }
 )
 
 foreach ($c in $candidates) {
-  if (Invoke-LlamaCandidate -Backend $c.Backend -ExePath $c.Exe -Ngl $c.Ngl) {
+  if (Invoke-LlamaCandidate -Backend $c.Backend -PreferredExe $c.Exe -Ngl $c.Ngl) {
     exit 0
   }
 }
 
-Write-Log "ERROR" "Все бэкенды (CUDA -> Vulkan -> CPU) завершились с ошибкой."
+Write-Log "ERROR" "Все бэкенды (CUDA -> Vulkan -> CPU fallback для Xeon X5660) завершились с ошибкой."
 exit 1
