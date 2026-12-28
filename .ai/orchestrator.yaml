@@ -1,0 +1,71 @@
+version: 1
+
+factory:
+  root: C:\factory
+  workspaces:
+    llama_aio: workspaces\llama-aio
+    reader: workspaces\reader
+  contracts_dir: contracts
+  cache_dir: cache
+  scripts_dir: scripts
+
+ide:
+  primary: vscode
+  secondary: antigravity
+  # Локальный llama-server не привязываем жёстко к настройкам IDE как единственный путь;
+  # используем его как резервный/верификационный контур.
+  avoid_admin_shell: true
+
+hardware:
+  os: windows-x64
+  cpu: Xeon X5660
+  ram_gb: 16
+  gpu: GTX 1070
+  vram_gb: 8
+  single_llama_server: true
+  prefer_cpu_fallback: true
+  allow_parallel_heavy_inference: false
+
+indexing:
+  exclude_dirs:
+    - .git
+    - node_modules
+    - build
+    - dist
+    - .venv
+    - obj
+    - bin
+    - cache/hashes
+    - cache/index
+  exclude_globs:
+    - "*.gguf"
+    - "*.bin"
+    - "*.log"
+
+agents:
+  indexer_architect:
+    can_edit_code: false
+    output: handoff
+    max_files_in_handoff: 6
+  editor:
+    requires_handoff: true
+    max_target_files_per_step: 2
+    must_update_manifests_on_export_change: true
+  verifier:
+    llm_required: false
+    checks:
+      - contract_delta
+      - import_boundaries
+      - build_and_tests
+
+contracts:
+  enforce_sync_on_pr: true
+  require_manual_approval_for:
+    - auth
+    - db_schema
+    - billing
+    - public_contracts
+
+escalation:
+  max_negotiation_rounds: 2
+  on_conflict: human_review

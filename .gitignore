@@ -1,0 +1,9 @@
+.git/
+node_modules/
+build/
+.venv/
+obj/
+bin/
+cache/hashes/
+cache/index/
+*.gguf
