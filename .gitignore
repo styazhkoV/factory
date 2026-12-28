@@ -7,4 +7,6 @@ bin/
 cache/hashes/
 cache/index/
 *.gguf
+*.log
+runtime/
 workspaces/*/
